@@ -68,6 +68,48 @@ beforeAll(ensureTestApiToken)
 beforeEach(clearStorage)
 
 describe('snip routes', () => {
+  it('archives only the complete decoded gzip stream, including grouped parts', async () => {
+    const bytes = new Uint8Array(1_620_000)
+    for (let offset = 0; offset < bytes.length; offset += 65536) {
+      crypto.getRandomValues(bytes.subarray(offset, offset + 65536))
+    }
+    const stream = new Response(bytes).body!.pipeThrough(new CompressionStream('gzip'))
+    const packed = await new Response(stream).arrayBuffer()
+    const id = crypto.randomUUID()
+    for (let offset = 0; offset < packed.byteLength; offset += 99999) {
+      const end = Math.min(offset + 99999, packed.byteLength)
+      const response = await create(packed.slice(offset, end), {
+        'X-Snip-Upload': `gzip ${id} ${offset}/${packed.byteLength} ${bytes.length}`,
+      })
+      if (end < packed.byteLength) {
+        expect(response.status).toBe(204)
+        expect(await env.SNIPFLOW_R2.head('snips/route-test/payload')).toBeNull()
+      } else {
+        expect(response.status).toBe(201)
+        expect(await response.json()).toMatchObject({ size: bytes.length, filename: '说明.md' })
+      }
+    }
+    const stored = await env.SNIPFLOW_R2.get('snips/route-test/payload')
+    expect(await stored?.arrayBuffer()).toEqual(bytes.buffer)
+    expect((await env.SNIPFLOW_R2.list({ prefix: 'uploads/' })).objects).toHaveLength(0)
+  })
+
+  it('rejects missing parts, invalid gzip and false original lengths before storage', async () => {
+    const id = crypto.randomUUID()
+    const stream = new Response('hello').body!.pipeThrough(new CompressionStream('gzip'))
+    const packed = await new Response(stream).arrayBuffer()
+    for (const [body, descriptor] of [
+      ['x', '99999/100000 100000'],
+      ['bad', '0/3 3'],
+      [packed, `0/${packed.byteLength} 4`],
+      [packed, `0/${packed.byteLength} 6`],
+    ] as const) {
+      const response = await create(body, { 'X-Snip-Upload': `gzip ${id} ${descriptor}` })
+      expect(response.status).toBe(400)
+    }
+    expect(await env.SNIPFLOW_R2.head('snips/route-test/payload')).toBeNull()
+  })
+
   it('maps request headers to R2 HTTP metadata and custom metadata', async () => {
     const response = await create('hello world', {
       'Content-Language': 'zh-CN',

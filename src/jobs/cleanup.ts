@@ -64,5 +64,14 @@ export async function cleanupOrphanedPayloads(
     cursor = page.cursor
   } while (cursor)
 
+  // Interrupted uploads have no KV entry and never count towards storage stats.
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000
+  do {
+    const page = await bindings.SNIPFLOW_R2.list({ prefix: 'uploads/', cursor })
+    const stale = page.objects.filter(part => part.uploaded.getTime() < cutoff)
+    if (stale.length) await bindings.SNIPFLOW_R2.delete(stale.map(part => part.key))
+    cursor = page.truncated ? page.cursor : undefined
+  } while (cursor)
+
   return { scanned, deleted }
 }

@@ -1,3 +1,4 @@
+import { PART_BYTES } from '../services/snip/upload'
 import type { MiddlewareHandler } from 'hono'
 import {
   InternalError,
@@ -39,7 +40,10 @@ export const bodyLimitGuard: MiddlewareHandler<{
       if (!Number.isSafeInteger(parsed) || parsed < 0) {
         throw new PayloadTooLargeError('Invalid Content-Length')
       }
-      if (parsed > maxSnipSize(c.env)) {
+      const limit = c.req.header('x-snip-upload') === undefined
+        ? maxSnipSize(c.env)
+        : PART_BYTES
+      if (parsed > limit) {
         throw new PayloadTooLargeError()
       }
     }

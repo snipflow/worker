@@ -15,6 +15,7 @@ const ALLOWED_HEADERS = [
   'X-Snip-Filename',
   'X-Snip-TTL',
   'X-Snip-Overwrite',
+  'X-Snip-Upload',
 ]
 const EXPOSED_HEADERS = [
   'Content-Length',

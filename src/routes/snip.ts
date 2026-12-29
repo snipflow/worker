@@ -11,6 +11,7 @@ import {
   ListSnipsQuerySchema,
   SnipKeyParamsSchema,
 } from '../schemas/snip'
+import { receiveUpload } from '../services/snip/upload'
 import { createSnip } from '../services/snip/create'
 import { deleteSnip } from '../services/snip/delete'
 import { listSnips } from '../services/snip/list'
@@ -101,6 +102,12 @@ snipRoutes.post('/', async c => {
   }
 
   const maximumSize = maxSnipSize(c.env)
+  const upload = headers.get('x-snip-upload')
+  const payload = upload === null
+    ? c.req.raw.body
+    : await receiveUpload(c.env.SNIPFLOW_R2, c.req.raw, upload, maximumSize)
+  if (payload === undefined) return c.body(null, 204)
+
   const meta = await createSnip(c.env, {
     key: parsed.data.key,
     source: parsed.data.source,
@@ -110,7 +117,7 @@ snipRoutes.post('/', async c => {
       : { mode: 'forever' },
     overwrite: parsed.data.overwrite,
     maxSize: maximumSize,
-    payload: c.req.raw.body,
+    payload,
     httpMetadata,
     customMetadata,
   })
